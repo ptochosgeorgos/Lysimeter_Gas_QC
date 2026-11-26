@@ -1,0 +1,26 @@
+# Local sandbox & caches (never commit lab data or scratch outputs)
+sandbox_out/
+data_cache/
+*.rds
+*.csv
+*.xlsx
+
+# R / RStudio / Quarto artifacts
+.Rproj.user/
+.Rhistory
+.RData
+.Ruserdata
+*.html
+*_files/
+
+# renv library (keep renv.lock and renv/activate.R tracked if renv is initialized)
+renv/library/
+renv/local/
+renv/cellar/
+renv/lock/
+renv/python/
+renv/staging/
+
+# OS junk
+.DS_Store
+Thumbs.db
