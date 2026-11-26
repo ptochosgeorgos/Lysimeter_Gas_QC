@@ -26,6 +26,21 @@
       ],
       "Hash": "77b5189f5272ae2b21e3ac2175ad107c"
     },
+    "MASS": {
+      "Package": "MASS",
+      "Version": "7.3-60.0.1",
+      "Source": "Repository",
+      "Repository": "CRAN",
+      "Requirements": [
+        "R",
+        "grDevices",
+        "graphics",
+        "methods",
+        "stats",
+        "utils"
+      ],
+      "Hash": "b765b28387acc8ec9e9c1530713cb19c"
+    },
     "R6": {
       "Package": "R6",
       "Version": "2.6.1",
@@ -374,6 +389,22 @@
         "methods"
       ],
       "Hash": "47b5f30c720c23999b913a1a635cf0bb"
+    },
+    "gasfluxes": {
+      "Package": "gasfluxes",
+      "Version": "0.7-2",
+      "Source": "Repository",
+      "Repository": "CRAN",
+      "Requirements": [
+        "MASS",
+        "R",
+        "data.table",
+        "grDevices",
+        "graphics",
+        "sfsmisc",
+        "stats"
+      ],
+      "Hash": "db33cf63aa56a610b45bea920a25795a"
     },
     "generics": {
       "Package": "generics",
@@ -944,6 +975,20 @@
         "viridisLite"
       ],
       "Hash": "c5bba8f0d1df8c4b9538a40570798d9b"
+    },
+    "sfsmisc": {
+      "Package": "sfsmisc",
+      "Version": "1.1-16",
+      "Source": "Repository",
+      "Repository": "CRAN",
+      "Requirements": [
+        "R",
+        "grDevices",
+        "stats",
+        "tools",
+        "utils"
+      ],
+      "Hash": "b58a8b643032fdde9367c29442af127c"
     },
     "shiny": {
       "Package": "shiny",

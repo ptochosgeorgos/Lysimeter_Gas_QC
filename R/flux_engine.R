@@ -325,9 +325,18 @@ calculate_day_fluxes <- function(
     chamber_size = character(), nr_bags = numeric()
   )
 
+  empty_bags <- tibble(
+    date = character(), id_lysi = integer(),
+    original_bag_nr = integer(), bag_nr = integer(), time_min = numeric(),
+    n_pts = integer(), CO2 = numeric(), N2O_dry = numeric(), CH4_dry = numeric(),
+    chamber_size = character(), valid_bag_perm = logical()
+  )
+
+  ch_size <- if (is.null(chamber_size) || is.na(chamber_size)) "small" else as.character(chamber_size)
+
   if (is.null(labview_day) || nrow(labview_day) == 0L ||
       is.null(picarro_day) || nrow(picarro_day) == 0L) {
-    return(list(emissions = empty_emi, diagnostics = tibble()))
+    return(list(emissions = empty_emi, diagnostics = tibble(), bag_means = empty_bags))
   }
 
   intervals <- compute_bag_intervals(labview_day, settings_day) %>%
@@ -366,7 +375,8 @@ calculate_day_fluxes <- function(
           valid_bag_perm = all(valid_bag_perm),
           bags_retained  = 0L,
           .groups = "drop"
-        )
+        ),
+      bag_means = empty_bags
     ))
   }
 
@@ -384,7 +394,7 @@ calculate_day_fluxes <- function(
 
   ov <- foverlaps(iv_dt, pi_dt, by.x = c("t1", "t2"), by.y = c("t1", "t2"), nomatch = NULL)
   if (nrow(ov) == 0L) {
-    return(list(emissions = empty_emi, diagnostics = tibble()))
+    return(list(emissions = empty_emi, diagnostics = tibble(), bag_means = empty_bags))
   }
 
   bag_means <- ov[
@@ -399,8 +409,26 @@ calculate_day_fluxes <- function(
   ][n_pts >= min_points_per_bag]
 
   if (nrow(bag_means) == 0L) {
-    return(list(emissions = empty_emi, diagnostics = tibble()))
+    return(list(emissions = empty_emi, diagnostics = tibble(), bag_means = empty_bags))
   }
+
+  bag_means_out <- as_tibble(bag_means) %>%
+    left_join(valid_iv %>% select(row_id, original_bag_nr, valid_bag_perm), by = "row_id") %>%
+    left_join(time_points, by = "bag_nr") %>%
+    transmute(
+      date            = d_chr,
+      id_lysi         = as.integer(chamber_id),
+      original_bag_nr = as.integer(original_bag_nr),
+      bag_nr          = as.integer(bag_nr),
+      time_min        = as.numeric(time_min),
+      n_pts           = as.integer(n_pts),
+      CO2             = as.numeric(CO2),
+      N2O_dry         = as.numeric(N2O_dry),
+      CH4_dry         = as.numeric(CH4_dry),
+      chamber_size    = ch_size,
+      valid_bag_perm  = as.logical(valid_bag_perm)
+    ) %>%
+    arrange(id_lysi, bag_nr)
 
   long_means <- as_tibble(bag_means) %>%
     pivot_longer(cols = c("CO2", "N2O_dry", "CH4_dry"), names_to = "gas", values_to = "mean_conc") %>%
@@ -423,7 +451,7 @@ calculate_day_fluxes <- function(
     filter(!is.na(flux))
 
   if (nrow(reg_stats) == 0L) {
-    return(list(emissions = empty_emi, diagnostics = tibble()))
+    return(list(emissions = empty_emi, diagnostics = tibble(), bag_means = bag_means_out))
   }
 
   wide <- reg_stats %>%
@@ -440,8 +468,6 @@ calculate_day_fluxes <- function(
                 "r2_N2O_dry", "r2_CO2", "r2_CH4_dry", "n_obs_CO2")) {
     if (!(col %in% names(wide))) wide[[col]] <- NA_real_
   }
-
-  ch_size <- if (is.null(chamber_size) || is.na(chamber_size)) "small" else as.character(chamber_size)
 
   emissions <- wide %>%
     transmute(
@@ -473,7 +499,7 @@ calculate_day_fluxes <- function(
     ) %>%
     select(date, id_lysi = chamber_id, gas, flux, r2, se, p_value, n_obs, min_pts_bag, reject_chamber, valid_bag_perm)
 
-  list(emissions = emissions, diagnostics = diagnostics)
+  list(emissions = emissions, diagnostics = diagnostics, bag_means = bag_means_out)
 }
 
 # --- 5. Multi-Day Runner & Ghost-Free Atomic DB Upsert ------------------------
@@ -491,6 +517,7 @@ calculate_multi_day_fluxes <- function(
   dates_iso <- sort(unique(format_iso_date(dates)))
   emi_list  <- vector("list", length(dates_iso))
   diag_list <- vector("list", length(dates_iso))
+  bag_list  <- vector("list", length(dates_iso))
 
   for (i in seq_along(dates_iso)) {
     d_chr <- dates_iso[i]
@@ -517,11 +544,13 @@ calculate_multi_day_fluxes <- function(
     )
     emi_list[[i]]  <- res$emissions
     diag_list[[i]] <- res$diagnostics
+    bag_list[[i]]  <- res$bag_means
   }
 
   list(
     emissions   = bind_rows(emi_list) %>% arrange(date, id_lysi),
     diagnostics = bind_rows(diag_list),
+    bag_means   = bind_rows(bag_list) %>% arrange(date, id_lysi, bag_nr),
     dates       = dates_iso
   )
 }

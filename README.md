@@ -100,6 +100,21 @@ Running [`scripts/03_audit_production.R`](scripts/03_audit_production.R) (read-o
 | **Bug D (Silent DB Drift)** | Manual export only pre-selected missing dates; edits/re-preps left old values stale | **33 drifted rows** (`32` shifted on `2025-08-26`, `1` on `2026-10-13`) + `32` orphan rows (`2025-08-13`) | Headless full rebuild (`scripts/02_calculate_fluxes.R --all`) reconciles the entire archive deterministically |
 | **Bug E (Plot/Export/Meta Drift)** | Export hardcoded `180 s` (plot used `measurement_duration_min * 60`); `chamber_size` hardcoded `"small"` | Breaks `>3 min` protocols; requires brittle manual `dates_with_large_chamber` list | `compute_bag_intervals()` uses row duration; `evaluate_single_chamber()` drives both UI & batch export; reads `Gasemission_Probenahmen.xlsx` |
 
+### 3.2 Stage-2 Flux Estimation: Standard Error / LOD Audit, Donut Censoring, and `gasfluxes` (`kappa.max`)
+[`R/stage2_gasfluxes.R`](R/stage2_gasfluxes.R) and [`scripts/05_compare_stage2_gasfluxes.R`](scripts/05_compare_stage2_gasfluxes.R) integrate Agroscope's [`gasfluxes`](https://cran.r-project.org/package=gasfluxes) package (`linear`, `robust linear`, and `HMR` with `kappa.max` curvature bounding; Hüppi et al., 2018) on top of the QC'd 4-bag plateau concentrations and resolve two downstream statistical errors audited in the legacy QC scripts (`25_detection_limit_of_picarro_measurements.R` and `21_quality_check_measurements.R`):
+
+1. **Spurious `(n - 1)` in OLS Slope SE (`LOD` underestimated by $\sqrt{3} \approx 1.732\times$):**
+   For known spectrometer noise $\sigma$, the OLS slope standard error is $\text{SE}(\hat{\beta}_1) = \sigma / \sqrt{\sum (t_i - \bar{t})^2}$. The legacy specification divided inside the radical by an extra $(n - 1)$, giving `0.0056 ppb/s` instead of `0.0097 ppb/s` and shrinking `MDF` (`0.1128 / 0.2256` at `h = 0.30/0.60 m`, `z = 1.645` vs. `0.2715 / 0.5043 nmol N2O m^-2 s^-1` at `h = 0.35/0.65 m`, `z = 1.96`).
+2. **Elimination of `R² ≤ 0.90` "Donut Censoring" & Curvature Underestimation:**
+   Accepting intact chambers (`CO2 R2 > 0.90`, `nr_bags >= 3`) without deleting `N2O R2 <= 0.90` rows rescues **155 valid chamber-runs** (preventing multi-week trapezoidal gap inflation on lysimeters such as ID `16`: `7.86 -> 4.40 kg N2O-N ha^-1`), while `gasfluxes::selectfluxes(..., "kappa.max")` accounts for chamber saturation on **251 intact peak runs (`10.75%`)**.
+
+| Pipeline (`2,482` chamber-runs, `32` lysimeters, Aug 2025 – Nov 2026) | Accepted Intact Runs | HMR Selected | Grand Mean Cum. N₂O [`kg N ha^-1`] | High `Conv` / `Opt` / `Inh` / `Null` [`kg N ha^-1`] |
+| :--- | :---: | :---: | :---: | :---: |
+| `P1_Legacy_Linear_DonutQC` (`r2_N2O > 0.90` gate above `LOD`) | `2,179` (`155` dropped) | `0 (0.00%)` | `3.961` | `6.072 / 5.748 / 5.282 / 2.948` |
+| `P2_Linear_CO2Gated_NoDonut` (`CO2` intact gate only) | `2,334` | `0 (0.00%)` | `3.624` | `5.340 / 5.171 / 5.159 / 2.975` |
+| **`P3_Gasfluxes_kappaMax_CorrectMDF` (`MDF = 0.2715 / 0.5043`)** | **`2,334`** | **`251 (10.75%)`** | **`5.070`** | **`7.139 / 8.471 / 6.051 / 3.592`** |
+| `P4_Gasfluxes_kappaMax_BuggyLOD` (shows $\kappa_{\max}$ inflation under `1.73x` low `LOD`) | `2,334` | `317 (13.58%)` | `5.210` | `7.385 / 8.647 / 6.088 / 3.659` |
+
 ---
 
 ## 4. Usage & Deployment
@@ -111,15 +126,16 @@ Running [`scripts/03_audit_production.R`](scripts/03_audit_production.R) (read-o
 
 ### Common Commands
 ```bash
-# Run unit tests (49 assertions across schema, IO safety, flux engine, anomaly screening)
+# Run unit tests (56 assertions across schema, IO safety, flux engine, anomaly screening, Stage-2 gasfluxes)
 Rscript tests/testthat.R
 
 # Headless deterministic batch calculation (writes to ./sandbox_out/ by default)
 Rscript scripts/02_calculate_fluxes.R --all
 
-# Read-only production DB audit & 79-day manuscript benchmark tables
+# Read-only production DB audit, 79-day trimming benchmark & Stage-2 gasfluxes comparison
 Rscript scripts/03_audit_production.R
 Rscript scripts/04_benchmark_trimming_methods.R
+Rscript scripts/05_compare_stage2_gasfluxes.R
 
 # Launch standalone Shiny QC app locally or on Agroscope OOD
 Rscript -e "shiny::runApp('.')"
